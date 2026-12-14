@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ringstore</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #171e26; --panel2: #1d2630; --line: #2a3542;
+    --text: #e6edf3; --muted: #8b98a8; --ok: #3fb950; --bad: #f85149; --accent: #58a6ff; --warn: #d29922;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .2px; }
+  header .sub { color: var(--muted); }
+  header .pill { margin-left: auto; display: flex; gap: 8px; }
+  .pill span { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--muted); font-size: 12.5px; }
+  .pill b { color: var(--text); font-weight: 600; }
+  main { display: grid; grid-template-columns: 560px 1fr; gap: 20px; padding: 20px 24px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
+  #ring { width: 100%; height: auto; display: block; }
+  .nodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .node { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; position: relative; transition: opacity .2s; }
+  .node.down { opacity: .55; border-color: #5c2a2a; }
+  .node .id { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .node .st { margin-left: auto; font-size: 12px; font-weight: 600; }
+  .node .st.up { color: var(--ok); } .node .st.dn { color: var(--bad); }
+  .node dl { display: grid; grid-template-columns: 1fr auto; margin: 10px 0 6px; gap: 2px 8px; font-size: 12.5px; }
+  .node dt { color: var(--muted); } .node dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .node .hl { outline: 2px solid var(--accent); }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #1f6feb; border-color: #1f6feb; }
+  button.danger { color: var(--bad); }
+  button.small { padding: 3px 9px; font-size: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; }
+  input:focus { outline: none; border-color: var(--accent); }
+  #key { width: 170px; } #val { flex: 1; min-width: 160px; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 12px 0 0; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; min-height: 120px; max-height: 260px; overflow: auto; }
+  .stack { display: flex; flex-direction: column; gap: 20px; }
+  .log { font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 170px; overflow: auto; color: var(--muted); }
+  .log .ok { color: var(--ok); } .log .bad { color: var(--bad); } .log .info { color: var(--accent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .bar { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ringstore</h1>
+  <span class="sub">distributed key-value store</span>
+  <div class="pill" id="pills"></div>
+</header>
+<main>
+  <div class="stack">
+    <div class="card">
+      <h2>Hash ring</h2>
+      <svg id="ring" viewBox="0 0 520 520"></svg>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="card">
+      <h2>Activity</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <h2>Read and write</h2>
+      <div class="row">
+        <input id="key" placeholder="key" value="user:42">
+        <input id="val" placeholder="value" value='{"name":"Ada","plan":"pro"}'>
+        <button class="primary" onclick="put()">Put</button>
+        <button onclick="get()">Get</button>
+        <button onclick="del()">Delete</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button onclick="load(1000)">Write 1,000 keys</button>
+        <button onclick="verify()">Read them all back</button>
+        <span class="muted" id="loadmsg"></span>
+      </div>
+      <div class="bar"><i id="loadbar"></i></div>
+      <pre id="out">Requests go through this node, which coordinates them across the key's replicas.</pre>
+    </div>
+    <div class="card">
+      <h2 style="display:flex;align-items:center">Nodes <span style="margin-left:auto" id="demoCtl"></span></h2>
+      <div class="nodes" id="nodes"></div>
+    </div>
+  </div>
+</main>
+<script>
+const COLORS = ["#58a6ff","#3fb950","#d29922","#bc8cff","#ff7b72","#39c5cf","#f778ba","#a5d6ff"];
+let state = { nodes: [], arcs: [], demo: false, color: {}, located: null, loaded: [] };
+const $ = id => document.getElementById(id);
+const short = id => id.replace(/^127\.0\.0\.1:/, ":");
+const TWO64 = 18446744073709551616;
+
+function log(msg, cls = "") {
+  const el = document.createElement("div");
+  el.className = cls;
+  el.textContent = new Date().toLocaleTimeString() + "  " + msg;
+  $("log").prepend(el);
+  while ($("log").childElementCount > 60) $("log").lastChild.remove();
+}
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, body });
+  let data; try { data = await r.json(); } catch { data = {}; }
+  return { status: r.status, data };
+}
+
+function colorOf(id) {
+  if (!state.color[id]) state.color[id] = COLORS[Object.keys(state.color).length % COLORS.length];
+  return state.color[id];
+}
+
+function polar(cx, cy, r, a) { return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; }
+
+function drawRing() {
+  const svg = $("ring"), cx = 260, cy = 260, R = 200, w = 30;
+  const up = Object.fromEntries(state.nodes.map(n => [n.id, n.up]));
+  let html = `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#2a3542" stroke-width="${w}"/>`;
+  for (const a of state.arcs) {
+    let s = a.start / TWO64 * 2 * Math.PI, e = a.end / TWO64 * 2 * Math.PI;
+    if (e < s) e += 2 * Math.PI;
+    const [x1, y1] = polar(cx, cy, R, s), [x2, y2] = polar(cx, cy, R, e);
+    const large = e - s > Math.PI ? 1 : 0;
+    const op = up[a.node] === false ? 0.18 : 0.95;
+    html += `<path d="M${x1},${y1} A${R},${R} 0 ${large} 1 ${x2},${y2}" stroke="${colorOf(a.node)}" stroke-opacity="${op}" stroke-width="${w}" fill="none"/>`;
+  }
+  // loaded keys as small ticks inside the ring
+  for (const h of state.loaded.slice(0, 1500)) {
+    const [x, y] = polar(cx, cy, R - 26, h / TWO64 * 2 * Math.PI);
+    html += `<circle cx="${x}" cy="${y}" r="1.6" fill="#8b98a8" fill-opacity=".7"/>`;
+  }
+  if (state.located) {
+    const L = state.located, ang = L.hash / TWO64 * 2 * Math.PI;
+    const [kx, ky] = polar(cx, cy, R - 46, ang);
+    const order = L.replicas;
+    order.forEach((id, i) => {
+      const n = state.nodes.find(n => n.id === id); if (!n) return;
+      const [nx, ny] = nodePos(id);
+      html += `<line x1="${kx}" y1="${ky}" x2="${nx}" y2="${ny}" stroke="${colorOf(id)}" stroke-width="${i === 0 ? 2.5 : 1.6}" stroke-dasharray="${i === 0 ? "" : "5 4"}"/>`;
+    });
+    html += `<circle cx="${kx}" cy="${ky}" r="7" fill="#e6edf3"/>`;
+    const [tx, ty] = polar(cx, cy, R - 70, ang);
+    html += `<text x="${tx}" y="${ty}" fill="#e6edf3" font-size="13" text-anchor="middle" dominant-baseline="middle">${esc(L.key)}</text>`;
+  }
+  state.nodes.forEach((n) => {
+    const [x, y] = nodePos(n.id);
+    html += `<circle cx="${x}" cy="${y}" r="9" fill="${n.up ? colorOf(n.id) : "#30363d"}" stroke="${n.up ? "#0f1419" : "#f85149"}" stroke-width="2"/>`;
+    const [lx, ly] = polar(cx, cy, 30, (nodeAngle(n.id)));
+    html += `<text x="${x}" y="${y + 24}" fill="${n.up ? "#e6edf3" : "#f85149"}" font-size="12.5" text-anchor="middle">${short(n.id)}${n.up ? "" : " (down)"}</text>`;
+  });
+  html += `<text x="${cx}" y="${cy - 8}" fill="#8b98a8" font-size="13" text-anchor="middle">${state.nodes.length} nodes · ${state.vnodes || 0} vnodes each</text>`;
+  html += `<text x="${cx}" y="${cy + 14}" fill="#8b98a8" font-size="13" text-anchor="middle">ring v${state.version || 1}</text>`;
+  svg.innerHTML = html;
+}
+function nodeAngle(id) {
+  const i = state.nodes.findIndex(n => n.id === id);
+  return i / Math.max(1, state.nodes.length) * 2 * Math.PI;
+}
+function nodePos(id) { return polar(260, 260, 120, nodeAngle(id)); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function drawNodes() {
+  const hl = state.located ? state.located.replicas : [];
+  $("nodes").innerHTML = state.nodes.map(n => {
+    const c = n.counters || {};
+    const ctl = state.demo ? (n.up
+      ? `<button class="small danger" onclick="kill('${n.id}')">Kill</button>`
+      : `<button class="small" onclick="revive('${n.id}')">Revive</button>`) : "";
+    return `<div class="node ${n.up ? "" : "down"} ${hl.includes(n.id) ? "hl" : ""}">
+      <div class="id"><span class="dot" style="background:${colorOf(n.id)}"></span>${short(n.id)}
+        <span class="st ${n.up ? "up" : "dn"}">${n.up ? "UP" : "DOWN"}</span></div>
+      <dl>
+        <dt>keys</dt><dd>${n.up ? n.keys : "?"}</dd>
+        <dt>ring share</dt><dd>${n.up ? (n.ownership * 100).toFixed(1) + "%" : "?"}</dd>
+        <dt>hints held</dt><dd>${n.up ? n.hints : "?"}</dd>
+        <dt>read repairs</dt><dd>${n.up ? (c.read_repairs || 0) : "?"}</dd>
+        <dt>anti-entropy fixes</dt><dd>${n.up ? (c.ae_repaired || 0) : "?"}</dd>
+      </dl>
+      ${ctl}
+    </div>`;
+  }).join("");
+  $("legend").innerHTML = state.nodes.map(n => `<span><span class="dot" style="background:${colorOf(n.id)}"></span> ${short(n.id)}</span>`).join("");
+  const self = state.nodes.find(n => n.id === state.self) || state.nodes[0] || {};
+  const upCount = state.nodes.filter(n => n.up).length;
+  $("pills").innerHTML = `<span>N <b>${self.n || "-"}</b></span><span>R <b>${self.r || "-"}</b></span><span>W <b>${self.w || "-"}</b></span>
+    <span>nodes up <b>${upCount}/${state.nodes.length}</b></span><span>keys stored <b>${state.nodes.reduce((s, n) => s + (n.up ? n.keys : 0), 0)}</b></span>`;
+}
+
+async function refresh() {
+  try {
+    const [c, r] = await Promise.all([api("GET", "/cluster"), api("GET", "/ring")]);
+    state.nodes = c.data.nodes || []; state.self = c.data.self;
+    state.nodes.forEach(n => colorOf(n.id));
+    state.arcs = r.data.arcs || []; state.vnodes = r.data.vnodes; state.version = r.data.version;
+    drawRing(); drawNodes();
+  } catch (e) { /* node restarting */ }
+}
+
+function show(res) { $("out").textContent = JSON.stringify(res.data, null, 2); }
+
+async function locate(key) {
+  const r = await api("GET", "/locate/" + encodeURIComponent(key));
+  state.located = r.data; drawRing(); drawNodes();
+}
+
+async function put() {
+  const k = $("key").value, v = $("val").value;
+  const t = performance.now();
+  const r = await api("PUT", "/kv/" + encodeURIComponent(k), v);
+  show(r); await locate(k);
+  if (r.status === 200) log(`PUT ${k}: ${r.data.acks} of ${r.data.replicas.length} replicas acked in ${(performance.now() - t).toFixed(1)} ms`, "ok");
+  else log(`PUT ${k} failed: ${r.data.error}`, "bad");
+}
+async function get() {
+  const k = $("key").value;
+  const t = performance.now();
+  const r = await api("GET", "/kv/" + encodeURIComponent(k));
+  show(r); await locate(k);
+  if (r.status === 200) log(`GET ${k} -> ${r.data.value.slice(0, 40)} (${(performance.now() - t).toFixed(1)} ms${r.data.read_repairs ? ", repaired " + r.data.read_repairs + " stale replica" : ""})`, "ok");
+  else log(`GET ${k}: ${r.data.error}`, r.status === 404 ? "info" : "bad");
+}
+async function del() {
+  const k = $("key").value;
+  const r = await api("DELETE", "/kv/" + encodeURIComponent(k));
+  show(r); await locate(k);
+  log(r.status === 200 ? `DELETE ${k}: tombstone on ${r.data.acks} replicas` : `DELETE ${k} failed: ${r.data.error}`, r.status === 200 ? "ok" : "bad");
+}
+
+function fnvHash(s) {
+  // Same hash as the server (FNV-1a 64 + splitmix64 finalizer), used only to
+  // place dots on the ring.
+  let h = 14695981039346656037n;
+  const bytes = new TextEncoder().encode(s);
+  for (const b of bytes) { h ^= BigInt(b); h = (h * 1099511628211n) & 0xffffffffffffffffn; }
+  h ^= h >> 30n; h = (h * 0xbf58476d1ce4e5b9n) & 0xffffffffffffffffn;
+  h ^= h >> 27n; h = (h * 0x94d049bb133111ebn) & 0xffffffffffffffffn;
+  h ^= h >> 31n;
+  return Number(h);
+}
+
+async function pool(items, conc, fn, label) {
+  let i = 0, ok = 0, bad = 0;
+  const t = performance.now();
+  async function worker() {
+    while (i < items.length) {
+      const it = items[i++];
+      if (await fn(it)) ok++; else bad++;
+      if ((ok + bad) % 20 === 0) { $("loadbar").style.width = ((ok + bad) / items.length * 100) + "%"; $("loadmsg").textContent = `${label}: ${ok + bad}/${items.length}`; }
+    }
+  }
+  await Promise.all(Array.from({ length: conc }, worker));
+  $("loadbar").style.width = "100%";
+  return { ok, bad, ms: performance.now() - t };
+}
+
+async function load(n) {
+  const keys = Array.from({ length: n }, (_, i) => "key:" + String(i).padStart(5, "0"));
+  state.loaded = keys.map(fnvHash);
+  const r = await pool(keys, 16, async k => (await fetch("/kv/" + k, { method: "PUT", body: "value-" + k })).ok, "writing");
+  $("loadmsg").textContent = `wrote ${r.ok} keys, ${r.bad} failed, ${(r.ok / r.ms * 1000).toFixed(0)} writes/s from the browser`;
+  log(`wrote ${r.ok}/${n} keys (${r.bad} failed)`, r.bad ? "bad" : "ok");
+  refresh();
+}
+async function verify() {
+  const keys = Array.from({ length: 1000 }, (_, i) => "key:" + String(i).padStart(5, "0"));
+  let wrong = 0;
+  const r = await pool(keys, 16, async k => {
+    const res = await fetch("/kv/" + k + "?raw=1");
+    if (!res.ok) return false;
+    const body = await res.text();
+    if (body !== "value-" + k) { wrong++; return false; }
+    return true;
+  }, "reading");
+  $("loadmsg").textContent = `read back ${r.ok} of 1000 correctly${wrong ? `, ${wrong} wrong` : ""}`;
+  log(`read back ${r.ok}/1000 keys correctly${r.bad ? ", " + r.bad + " missing or failed" : ""}`, r.bad ? "bad" : "ok");
+}
+
+async function kill(id) { await api("POST", "/demo/kill?node=" + encodeURIComponent(id)); log(`killed ${short(id)}`, "bad"); refresh(); }
+async function revive(id) { await api("POST", "/demo/revive?node=" + encodeURIComponent(id)); log(`revived ${short(id)}: hints and anti-entropy will catch it up`, "info"); refresh(); }
+async function addNode() {
+  const r = await api("POST", "/demo/add");
+  log(r.status === 200 ? `added ${short(r.data.added)}; keys stream to it` : "add failed", r.status === 200 ? "info" : "bad");
+  refresh();
+}
+
+(async () => {
+  const d = await api("GET", "/demo");
+  state.demo = d.status === 200;
+  if (state.demo) $("demoCtl").innerHTML = `<button class="small" onclick="addNode()">Add node</button>`;
+  await refresh();
+  setInterval(refresh, 1000);
+  log("connected to " + location.host, "info");
+})();
+</script>
+</body>
+</html>

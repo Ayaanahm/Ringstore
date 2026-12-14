@@ -1,0 +1,26 @@
+# Three nodes. Dashboard: http://localhost:7001 (and 7002, 7003).
+x-node: &node
+  build: .
+  restart: unless-stopped
+
+services:
+  node1:
+    <<: *node
+    command: ["serve", "-addr", "node1:7001", "-peers", "node1:7001,node2:7001,node3:7001", "-data", "/data"]
+    ports: ["7001:7001"]
+    volumes: ["node1:/data"]
+  node2:
+    <<: *node
+    command: ["serve", "-addr", "node2:7001", "-peers", "node1:7001,node2:7001,node3:7001", "-data", "/data"]
+    ports: ["7002:7001"]
+    volumes: ["node2:/data"]
+  node3:
+    <<: *node
+    command: ["serve", "-addr", "node3:7001", "-peers", "node1:7001,node2:7001,node3:7001", "-data", "/data"]
+    ports: ["7003:7001"]
+    volumes: ["node3:/data"]
+
+volumes:
+  node1:
+  node2:
+  node3:
